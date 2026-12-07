@@ -744,3 +744,11 @@
         color: #e2e8f0;
         line-height: 1.55;
     }
+
+.card-media img,
+.item-modal-media img {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+    pointer-events: none;
+}
