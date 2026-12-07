@@ -30,11 +30,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const campusEmailInput = document.getElementById("campusEmail");
 
     const loggedUser = JSON.parse(
+        localStorage.getItem("campus_finder_user") ||
         localStorage.getItem("campusFinderUser") ||
-        localStorage.getItem("cf_user") ||
-        localStorage.getItem("user") ||
         "{}"
     );
+    if (reporterNameInput && !reporterNameInput.value && loggedUser.name) {
+        reporterNameInput.value = loggedUser.name;
+    }
+    if (campusEmailInput && !campusEmailInput.value && loggedUser.email) {
+        campusEmailInput.value = loggedUser.email;
+    }
     if (reporterNameInput && !reporterNameInput.value && loggedUser.name) {
         reporterNameInput.value = loggedUser.name;
     }

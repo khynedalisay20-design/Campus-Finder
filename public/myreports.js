@@ -5,7 +5,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const supabase = window.supabaseClient;
 
     const userSession = JSON.parse(localStorage.getItem("campus_finder_user") || "null");
-    const currentLoginEmail = userSession?.email || "student@csucc.edu.ph";
+    const currentLoginEmail = (userSession?.email || "student@csucc.edu.ph").trim().toLowerCase();
 
     async function fetchAllReports() {
         let dbData = [];
@@ -14,7 +14,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const { data, error } = await supabase
                     .from("items")
                     .select("*")
-                    .eq("user_email", currentLoginEmail)
+                    .ilike("user_email", currentLoginEmail)
                     .order("created_at", { ascending: false });
 
                 if (!error && data) dbData = data;
