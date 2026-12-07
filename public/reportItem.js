@@ -29,6 +29,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const reporterNameInput = document.getElementById("reporterName");
     const campusEmailInput = document.getElementById("campusEmail");
 
+    const loggedUser = JSON.parse(
+        localStorage.getItem("campusFinderUser") ||
+        localStorage.getItem("cf_user") ||
+        localStorage.getItem("user") ||
+        "{}"
+    );
+    if (reporterNameInput && !reporterNameInput.value && loggedUser.name) {
+        reporterNameInput.value = loggedUser.name;
+    }
+    if (campusEmailInput && !campusEmailInput.value && loggedUser.email) {
+        campusEmailInput.value = loggedUser.email;
+    }
+
     const photoDropzone = document.getElementById("photoDropzone");
     const photoInput = document.getElementById("photoInput");
     const dropzoneDefault = document.getElementById("dropzoneDefault");
@@ -487,8 +500,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const description = descInput.value.trim();
         const categoryKey = categorySelect.value || "electronics";
         const type = reportTypeInput.value;
-        const reporterName = reporterNameInput.value.trim() || "CSUCC Student";
-        const campusEmail = campusEmailInput.value.trim() || "student@csucc.edu.ph";
+        const reporterName = reporterNameInput.value.trim() || loggedUser.name || "CSUCC Student";
+        const campusEmail = (campusEmailInput.value.trim() || loggedUser.email || "").trim().toLowerCase();
 
         if (!title || !location || !description) return;
 
@@ -512,6 +525,7 @@ document.addEventListener("DOMContentLoaded", () => {
             );
             return;
         }
+
 
         const supabase = window.supabaseClient;
         if (!supabase) {
@@ -540,11 +554,14 @@ document.addEventListener("DOMContentLoaded", () => {
             .from("items")
             .insert([newItem]);
 
+
+
         if (error) {
             console.error("Supabase Insertion Error:", error);
             showCustomModal("Submission Failed", error.message, "error");
             return;
         }
+
 
         resetPhotoPreview();
         manualTitleEdited = false;
