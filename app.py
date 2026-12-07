@@ -7,18 +7,11 @@ import smtplib
 from email.message import EmailMessage
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-import joblib
-import numpy as np
-from PIL import Image, ImageOps
-import torch
-from transformers import CLIPProcessor, CLIPModel
-
-from ml_engine import CampusMLEngine
 
 app = Flask(__name__)
 CORS(app)
 
-# Configure via environment variables for local testing
+# Configure via environment variables
 SMTP_SENDER = os.environ.get("SMTP_SENDER", "khynejayhyle.dalisay@csucc.edu.ph")
 SMTP_APP_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "")
 
@@ -63,18 +56,15 @@ LABEL_TO_SELECT = {
 otp_store = {}
 OTP_TTL_SECONDS = 300  # 5 minutes
 
-# Initialize Text ML Engine once at startup
+# Lazy-loaded Text ML Engine
 ml_engine = None
 ml_load_error = None
-try:
-    ml_engine = CampusMLEngine()
-except Exception as exc:
-    ml_load_error = str(exc)
 
 
-def get_ml_engine() -> CampusMLEngine:
+def get_ml_engine():
     global ml_engine, ml_load_error
     if ml_engine is None:
+        from ml_engine import CampusMLEngine
         ml_engine = CampusMLEngine()
         ml_load_error = None
     return ml_engine
@@ -217,13 +207,26 @@ def ml_match():
     return jsonify({"matches": matches}), 200
 
 
-# Load CLIP Vision-Language model for zero-shot multi-category recognition
-_clip_device = "cuda" if torch.cuda.is_available() else "cpu"
-_clip_model_id = "openai/clip-vit-base-patch32"
-print(f"Loading CLIP model ({_clip_model_id}) on {_clip_device}...")
-_clip_model = CLIPModel.from_pretrained(_clip_model_id).to(_clip_device)
-_clip_processor = CLIPProcessor.from_pretrained(_clip_model_id)
-_clip_model.eval()
+# Lazy-loaded CLIP Vision-Language model
+_clip_device = None
+_clip_model = None
+_clip_processor = None
+
+
+def _get_clip():
+    global _clip_device, _clip_model, _clip_processor
+    if _clip_model is None:
+        import torch
+        from transformers import CLIPProcessor, CLIPModel
+
+        _clip_device = "cuda" if torch.cuda.is_available() else "cpu"
+        _clip_model_id = "openai/clip-vit-base-patch32"
+        print(f"Loading CLIP model ({_clip_model_id}) on {_clip_device}...")
+        _clip_model = CLIPModel.from_pretrained(_clip_model_id).to(_clip_device)
+        _clip_processor = CLIPProcessor.from_pretrained(_clip_model_id)
+        _clip_model.eval()
+    return _clip_device, _clip_model, _clip_processor
+
 
 CLIP_PROMPTS = [
     # Electronics
@@ -243,18 +246,20 @@ CLIP_PROMPTS = [
 ]
 
 
-@torch.no_grad()
-def _classify_with_clip(pil_img: Image.Image) -> tuple[str, str, float, list[dict]]:
+def _classify_with_clip(pil_img) -> tuple[str, str, float, list[dict]]:
+    import torch
+    from PIL import ImageOps
+
+    device, model, processor = _get_clip()
     clean_img = ImageOps.exif_transpose(pil_img).convert("RGB")
     views = [clean_img, ImageOps.mirror(clean_img)]
     texts = [p[0] for p in CLIP_PROMPTS]
 
-    inputs = _clip_processor(text=texts, images=views, return_tensors="pt", padding=True).to(_clip_device)
-    outputs = _clip_model(**inputs)
-    # Average softmax probabilities across original + mirrored views
-    probs = outputs.logits_per_image.softmax(dim=1).mean(dim=0).cpu().numpy()
+    with torch.no_grad():
+        inputs = processor(text=texts, images=views, return_tensors="pt", padding=True).to(device)
+        outputs = model(**inputs)
+        probs = outputs.logits_per_image.softmax(dim=1).mean(dim=0).cpu().numpy()
 
-    # Aggregate probabilities by category while keeping the best specific item label
     cat_scores: dict[str, float] = {}
     cat_best_label: dict[str, tuple[float, str]] = {}
     for idx, (_, cat, label) in enumerate(CLIP_PROMPTS):
@@ -288,6 +293,7 @@ def classify_image():
         return jsonify({"error": "Empty filename."}), 400
 
     try:
+        from PIL import Image
         pil_img = Image.open(io.BytesIO(file.read()))
         mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
 
@@ -312,6 +318,4 @@ def classify_image():
 
 if __name__ == "__main__":
     print("Starting Campus Finder Flask Auth & ML Server on http://127.0.0.1:5000")
-    if ml_load_error:
-        print(f"Warning: Text ML model not loaded yet ({ml_load_error})")
     app.run(host="127.0.0.1", port=5000, debug=True)
