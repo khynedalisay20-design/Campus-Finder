@@ -1,15 +1,22 @@
 import os
 import sys
-from flask import request
+from flask import request, jsonify
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import app
+from app import app, request_otp, verify_otp, google_sso, ml_classify, ml_match, classify_image
 
-@app.before_request
-def _restore_rewritten_path():
-    real_path = request.args.get("path")
-    if real_path:
-        request.environ["PATH_INFO"] = real_path
-        # Re-bind Flask's URL adapter to the restored path
-        adapter = app.url_map.bind_to_environ(request.environ)
-        request.url_rule, request.view_args = adapter.match(return_rule=True)
+@app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
+def vercel_router():
+    target = request.args.get("path", "")
+    routes = {
+        "/api/auth/send-otp": request_otp,
+        "/api/auth/verify-otp": verify_otp,
+        "/api/auth/google-sso": google_sso,
+        "/api/ml/classify": ml_classify,
+        "/api/ml/match": ml_match,
+        "/api/ml/classify-image": classify_image,
+    }
+    handler = routes.get(target)
+    if handler:
+        return handler()
+    return jsonify({"error": f"Unknown API route: {target}"}), 404
