@@ -59,7 +59,6 @@ document.addEventListener("DOMContentLoaded", async () => {
                 .from("verification_requests")
                 .select("*")
                 .in("item_id", itemIds)
-                .order("created_at", { ascending: false });
 
             if (!error && data) dbRequests = data;
         }
