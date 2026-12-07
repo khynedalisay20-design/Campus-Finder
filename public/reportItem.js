@@ -2,6 +2,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("reportForm");
     if (!form) return;
 
+    const API_BASE = "";
     const ML_API_BASE = "";
     const IMAGE_CONFIDENCE_THRESHOLD = 0.30;
     const SYSTEM_DEFAULT_IMAGE = "directory/home.png";

@@ -1,4 +1,5 @@
 document.addEventListener("DOMContentLoaded", () => {
+    const API_BASE = "";
     const ML_API_BASE = "";
 
     const existingSession = JSON.parse(localStorage.getItem("campus_finder_user") || "null");
