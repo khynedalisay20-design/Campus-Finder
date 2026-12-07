@@ -64,7 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btnSpan.textContent = "Sending PIN to Inbox...";
 
         try {
-            const res = await fetch(`${API_BASE}/send-otp`, {
+            const res = await fetch(`${API_BASE}/api/auth/send-otp`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ email: normalized })
@@ -117,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
         verifyBtn.disabled = true;
 
         try {
-            const res = await fetch(`${API_BASE}/verify-otp`, {
+            const res = await fetch(`${API_BASE}/api/auth/verify-otp`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
