@@ -22,6 +22,7 @@ LABEL_TO_SELECT = {
     "charger": "electronics",
     "calculator": "electronics",
     "fan": "electronics",
+    "mini-fan": "electronics",
     "bag": "wallets-bags",
     "backpack": "wallets-bags",
     "wallet": "wallets-bags",
@@ -207,6 +208,69 @@ def ml_match():
     return jsonify({"matches": matches}), 200
 
 
+# Lazy-loaded Custom MobileNetV2 Image Classifier (trained via train_image_ml.py)
+_img_clf_bundle = None
+_mobilenet_backbone = None
+_mobilenet_device = None
+_mobilenet_transform = None
+
+
+def _classify_with_joblib(pil_img):
+    global _img_clf_bundle, _mobilenet_backbone, _mobilenet_device, _mobilenet_transform
+    import joblib
+    import numpy as np
+    import torch
+    from PIL import ImageOps
+    from torchvision import transforms
+    from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
+
+    model_path = Path(__file__).resolve().parent / "image_model.joblib"
+    if not model_path.exists():
+        return None
+
+    if _img_clf_bundle is None:
+        _img_clf_bundle = joblib.load(model_path)
+        _mobilenet_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        backbone = mobilenet_v2(weights=MobileNet_V2_Weights.DEFAULT)
+        backbone.classifier = torch.nn.Identity()
+        backbone.to(_mobilenet_device).eval()
+        _mobilenet_backbone = backbone
+        _mobilenet_transform = transforms.Compose([
+            transforms.Resize((232, 232)),
+            transforms.CenterCrop(224),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+        ])
+
+    clean_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+    views = [clean_img, ImageOps.mirror(clean_img)]
+    embs = []
+    with torch.no_grad():
+        for v in views:
+            t = _mobilenet_transform(v).unsqueeze(0).to(_mobilenet_device)
+            e = _mobilenet_backbone(t).squeeze(0).cpu().numpy().astype(np.float32)
+            embs.append(e / (np.linalg.norm(e) + 1e-8))
+
+    clf = _img_clf_bundle["model"]
+    classes = _img_clf_bundle["classes"]
+    probs = clf.predict_proba(np.vstack(embs)).mean(axis=0)
+    ranked_idx = np.argsort(probs)[::-1]
+
+    best_raw = str(classes[ranked_idx[0]])
+    best_conf = float(probs[ranked_idx[0]])
+    mapped = map_label_to_category(best_raw) or best_raw
+
+    top_preds = [
+        {
+            "label": str(classes[i]).title(),
+            "category": map_label_to_category(str(classes[i])) or str(classes[i]),
+            "confidence": round(float(probs[i]), 4),
+        }
+        for i in ranked_idx[:3]
+    ]
+    return mapped, best_raw.title(), best_conf, top_preds
+
+
 # Lazy-loaded CLIP Vision-Language model
 _clip_device = None
 _clip_model = None
@@ -295,7 +359,12 @@ def classify_image():
     try:
         from PIL import Image
         pil_img = Image.open(io.BytesIO(file.read()))
-        mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
+
+        result = _classify_with_joblib(pil_img)
+        if result and result[2] >= 0.40:
+            mapped, best_label, best_conf, top_predictions = result
+        else:
+            mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
 
         return jsonify({
             "category": mapped,
@@ -316,10 +385,10 @@ def classify_image():
         }), 200
 
 
-    @app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
-    @app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
-    def vercel_router():
-        target = request.args.get("path", "")
+@app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
+@app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
+def vercel_router():
+    target = request.args.get("path", "")
     routes = {
         "/api/auth/send-otp": request_otp,
         "/api/auth/verify-otp": verify_otp,
@@ -332,6 +401,7 @@ def classify_image():
     if handler:
         return handler()
     return jsonify({"error": f"Unknown API route: {target}"}), 404
+
 
 @app.errorhandler(404)
 def handle_vercel_404(e):
@@ -352,6 +422,7 @@ def handle_vercel_404(e):
         "path": request.path,
         "query": dict(request.args)
     }), 404
+
 
 if __name__ == "__main__":
     print("Starting Campus Finder Flask Auth & ML Server on http://127.0.0.1:5000")
