@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 1
+names: ['fan']
+
+roboflow:
+  workspace: test-lzcqp
+  project: fan-algwd
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/test-lzcqp/fan-algwd/dataset/1
