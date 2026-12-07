@@ -22,7 +22,6 @@ LABEL_TO_SELECT = {
     "charger": "electronics",
     "calculator": "electronics",
     "fan": "electronics",
-    "mini-fan": "electronics",
     "bag": "wallets-bags",
     "backpack": "wallets-bags",
     "wallet": "wallets-bags",
@@ -207,19 +206,14 @@ def ml_match():
     )
     return jsonify({"matches": matches}), 200
 
-
-# Lazy-loaded Custom MobileNetV2 Image Classifier (trained via train_image_ml.py)
 _img_clf_bundle = None
 _mobilenet_backbone = None
 _mobilenet_device = None
 _mobilenet_transform = None
 
-
 def _classify_with_joblib(pil_img):
     global _img_clf_bundle, _mobilenet_backbone, _mobilenet_device, _mobilenet_transform
-    import joblib
-    import numpy as np
-    import torch
+    import joblib, numpy as np, torch
     from PIL import ImageOps
     from torchvision import transforms
     from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
@@ -259,7 +253,6 @@ def _classify_with_joblib(pil_img):
     best_raw = str(classes[ranked_idx[0]])
     best_conf = float(probs[ranked_idx[0]])
     mapped = map_label_to_category(best_raw) or best_raw
-
     top_preds = [
         {
             "label": str(classes[i]).title(),
@@ -359,12 +352,7 @@ def classify_image():
     try:
         from PIL import Image
         pil_img = Image.open(io.BytesIO(file.read()))
-
-        result = _classify_with_joblib(pil_img)
-        if result and result[2] >= 0.40:
-            mapped, best_label, best_conf, top_predictions = result
-        else:
-            mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
+        mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
 
         return jsonify({
             "category": mapped,
@@ -385,10 +373,10 @@ def classify_image():
         }), 200
 
 
-@app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
-@app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
-def vercel_router():
-    target = request.args.get("path", "")
+    @app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
+    @app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
+    def vercel_router():
+        target = request.args.get("path", "")
     routes = {
         "/api/auth/send-otp": request_otp,
         "/api/auth/verify-otp": verify_otp,
@@ -401,7 +389,6 @@ def vercel_router():
     if handler:
         return handler()
     return jsonify({"error": f"Unknown API route: {target}"}), 404
-
 
 @app.errorhandler(404)
 def handle_vercel_404(e):
@@ -422,7 +409,6 @@ def handle_vercel_404(e):
         "path": request.path,
         "query": dict(request.args)
     }), 404
-
 
 if __name__ == "__main__":
     print("Starting Campus Finder Flask Auth & ML Server on http://127.0.0.1:5000")
