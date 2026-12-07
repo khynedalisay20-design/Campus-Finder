@@ -333,6 +333,25 @@ def classify_image():
         return handler()
     return jsonify({"error": f"Unknown API route: {target}"}), 404
 
+@app.errorhandler(404)
+def handle_vercel_404(e):
+    target = request.args.get("path") or request.path
+    routes = {
+        "/api/auth/send-otp": request_otp,
+        "/api/auth/verify-otp": verify_otp,
+        "/api/auth/google-sso": google_sso,
+        "/api/ml/classify": ml_classify,
+        "/api/ml/match": ml_match,
+        "/api/ml/classify-image": classify_image,
+    }
+    handler = routes.get(target)
+    if handler:
+        return handler()
+    return jsonify({
+        "error": "Flask 404",
+        "path": request.path,
+        "query": dict(request.args)
+    }), 404
 
 if __name__ == "__main__":
     print("Starting Campus Finder Flask Auth & ML Server on http://127.0.0.1:5000")
