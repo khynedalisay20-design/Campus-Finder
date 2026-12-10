@@ -4,6 +4,11 @@ __pycache__/
 .env
 image_dataset/
 _roboflow_extracted/
+*_raw/
+fan_dataset/
+*.zip
 *.mp4
 *.csv
 *.joblib
+!image_model.joblib
+!models/campus_finder_ml.joblib

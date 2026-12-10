@@ -64,9 +64,13 @@ ml_load_error = None
 def get_ml_engine():
     global ml_engine, ml_load_error
     if ml_engine is None:
-        from ml_engine import CampusMLEngine
-        ml_engine = CampusMLEngine()
-        ml_load_error = None
+        try:
+            from ml_engine import CampusMLEngine
+            ml_engine = CampusMLEngine()
+            ml_load_error = None
+        except Exception as exc:
+            ml_load_error = str(exc)
+            return None
     return ml_engine
 
 
@@ -184,6 +188,9 @@ def ml_classify():
     description = data.get("description", "")
     location = data.get("location", "")
     engine = get_ml_engine()
+    if engine is None:
+        cat = map_label_to_category(f"{title} {description}") or "electronics"
+        return jsonify({"category": cat, "confidence": 0.5, "fallback": True}), 200
     result = engine.classify_item(title=title, description=description, location=location)
     return jsonify(result), 200
 
@@ -197,6 +204,8 @@ def ml_match():
     top_k = int(data.get("top_k", 4))
     min_score = float(data.get("min_score", 0.15))
     engine = get_ml_engine()
+    if engine is None:
+        return jsonify({"matches": [], "fallback": True}), 200
     matches = engine.find_similar_items(
         title=title,
         description=description,
@@ -352,7 +361,15 @@ def classify_image():
     try:
         from PIL import Image
         pil_img = Image.open(io.BytesIO(file.read()))
-        mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
+        result = _classify_with_joblib(pil_img)
+        if result and result[2] >= 0.32:
+            mapped, best_label, best_conf, top_predictions = result
+        else:
+            result = _classify_with_joblib(pil_img)
+        if result and result[2] >= 0.32:
+            mapped, best_label, best_conf, top_predictions = result
+        else:
+            mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
 
         return jsonify({
             "category": mapped,
@@ -373,10 +390,10 @@ def classify_image():
         }), 200
 
 
-    @app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
-    @app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
-    def vercel_router():
-        target = request.args.get("path", "")
+@app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])
+@app.route("/api/index", methods=["GET", "POST", "OPTIONS"])
+def vercel_router():
+    target = request.args.get("path", "")
     routes = {
         "/api/auth/send-otp": request_otp,
         "/api/auth/verify-otp": verify_otp,
