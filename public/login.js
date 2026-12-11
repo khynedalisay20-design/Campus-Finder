@@ -1,7 +1,9 @@
 document.addEventListener("DOMContentLoaded", () => {
-    const API_BASE = "";
-    const ML_API_BASE = "";
-
+    const isLocal =
+        window.location.hostname === "127.0.0.1" ||
+        window.location.hostname === "localhost";
+    const API_BASE = isLocal ? "http://127.0.0.1:5000" : "";
+    const ML_API_BASE = isLocal ? "http://127.0.0.1:5000" : "";
     const existingSession = JSON.parse(localStorage.getItem("campus_finder_user") || "null");
     if (existingSession && existingSession.email && existingSession.email.endsWith("@csucc.edu.ph")) {
         window.location.href = "index.html";

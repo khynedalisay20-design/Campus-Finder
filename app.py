@@ -1,5 +1,6 @@
 import io
 import os
+import ssl
 import time
 import secrets
 from pathlib import Path
@@ -7,13 +8,15 @@ import smtplib
 from email.message import EmailMessage
 from flask import Flask, request, jsonify
 from flask_cors import CORS
+from dotenv import load_dotenv
+
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env", override=True)
 
 app = Flask(__name__)
 CORS(app)
 
-# Configure via environment variables
-SMTP_SENDER = os.environ.get("SMTP_SENDER", "khynejayhyle.dalisay@csucc.edu.ph")
-SMTP_APP_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "")
+SMTP_SENDER = os.environ.get("SMTP_SENDER", "").strip()
+SMTP_APP_PASSWORD = os.environ.get("SMTP_APP_PASSWORD", "").replace(" ", "").strip()
 
 LABEL_TO_SELECT = {
     "electronics": "electronics",
@@ -28,8 +31,12 @@ LABEL_TO_SELECT = {
     "purse": "wallets-bags",
     "umbrella": "wallets-bags",
     "id": "ids-keys",
+    "ids-keys": "ids-keys",
     "key": "ids-keys",
     "keys": "ids-keys",
+    "keychain": "ids-keys",
+    "keyring": "ids-keys",
+    "padlock": "ids-keys",
     "lanyard": "ids-keys",
     "book": "books",
     "textbook": "books",
@@ -47,9 +54,13 @@ LABEL_TO_SELECT = {
     "shades": "clothing",
     "bottle": "personal-gear",
     "tumbler": "personal-gear",
+    "personal-gear": "personal-gear",
+    "aquaflask": "personal-gear",
+    "hydroflask": "personal-gear",
     "flask": "personal-gear",
     "thermos": "personal-gear",
     "mug": "personal-gear",
+
 }
 
 # In-memory OTP store: { "student@csucc.edu.ph": { "code": "482910", "expires": 1700000000 } }
@@ -87,6 +98,9 @@ def map_label_to_category(raw_label: str) -> str | None:
 
 
 def send_otp_email(recipient_email: str, code: str) -> None:
+    if not SMTP_SENDER or not SMTP_APP_PASSWORD:
+        raise RuntimeError("SMTP_SENDER or SMTP_APP_PASSWORD is missing in .env")
+
     msg = EmailMessage()
     msg["Subject"] = f"{code} is your Campus Finder verification code"
     msg["From"] = f"Campus Finder CSUCC <{SMTP_SENDER}>"
@@ -95,12 +109,12 @@ def send_otp_email(recipient_email: str, code: str) -> None:
         f"Hello,\n\n"
         f"Your 6-digit Campus Finder verification PIN is: {code}\n"
         f"This code expires in 5 minutes.\n\n"
-        f"If you did not request this login, you can safely ignore this email.\n"
         f"— Campus Finder ML System"
     )
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
-        smtp.login(SMTP_SENDER, SMTP_APP_PASSWORD.replace(" ", ""))
+    context = ssl.create_default_context()
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20, context=context) as smtp:
+        smtp.login(SMTP_SENDER, SMTP_APP_PASSWORD)
         smtp.send_message(msg)
 
 
@@ -122,6 +136,7 @@ def request_otp():
         send_otp_email(email, code)
         return jsonify({"message": f"Verification code sent to {email}"}), 200
     except Exception as exc:
+        print(f"[SMTP ERROR] {exc}")
         return jsonify({"error": f"Failed to send email: {str(exc)}"}), 500
 
 
@@ -220,6 +235,7 @@ _mobilenet_backbone = None
 _mobilenet_device = None
 _mobilenet_transform = None
 
+
 def _classify_with_joblib(pil_img):
     global _img_clf_bundle, _mobilenet_backbone, _mobilenet_device, _mobilenet_transform
     import joblib, numpy as np, torch
@@ -229,7 +245,7 @@ def _classify_with_joblib(pil_img):
 
     model_path = Path(__file__).resolve().parent / "image_model.joblib"
     if not model_path.exists():
-        return None
+        raise FileNotFoundError(f"Trained model not found at {model_path}. Run train_image_ml.py first.")
 
     if _img_clf_bundle is None:
         _img_clf_bundle = joblib.load(model_path)
@@ -239,8 +255,7 @@ def _classify_with_joblib(pil_img):
         backbone.to(_mobilenet_device).eval()
         _mobilenet_backbone = backbone
         _mobilenet_transform = transforms.Compose([
-            transforms.Resize((232, 232)),
-            transforms.CenterCrop(224),
+            transforms.Resize((224, 224)),
             transforms.ToTensor(),
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
@@ -260,8 +275,11 @@ def _classify_with_joblib(pil_img):
     ranked_idx = np.argsort(probs)[::-1]
 
     best_raw = str(classes[ranked_idx[0]])
-    best_conf = float(probs[ranked_idx[0]])
     mapped = map_label_to_category(best_raw) or best_raw
+    best_conf = float(sum(
+        probs[i] for i, c in enumerate(classes)
+        if (map_label_to_category(str(c)) or str(c)) == mapped
+    ))
     top_preds = [
         {
             "label": str(classes[i]).title(),
@@ -271,82 +289,6 @@ def _classify_with_joblib(pil_img):
         for i in ranked_idx[:3]
     ]
     return mapped, best_raw.title(), best_conf, top_preds
-
-
-# Lazy-loaded CLIP Vision-Language model
-_clip_device = None
-_clip_model = None
-_clip_processor = None
-
-
-def _get_clip():
-    global _clip_device, _clip_model, _clip_processor
-    if _clip_model is None:
-        import torch
-        from transformers import CLIPProcessor, CLIPModel
-
-        _clip_device = "cuda" if torch.cuda.is_available() else "cpu"
-        _clip_model_id = "openai/clip-vit-base-patch32"
-        print(f"Loading CLIP model ({_clip_model_id}) on {_clip_device}...")
-        _clip_model = CLIPModel.from_pretrained(_clip_model_id).to(_clip_device)
-        _clip_processor = CLIPProcessor.from_pretrained(_clip_model_id)
-        _clip_model.eval()
-    return _clip_device, _clip_model, _clip_processor
-
-
-CLIP_PROMPTS = [
-    # Electronics
-    ("a close-up photo of a smartphone, mobile phone, iPhone, or Android device", "electronics", "Smartphone"),
-    ("a close-up photo of a laptop, tablet, scientific calculator, charger, powerbank, earphones, or portable mini fan", "electronics", "Electronics"),
-    # Wallets & Bags (separated so small wallets aren't drowned out by backpacks)
-    ("a close-up photo of a leather wallet, bifold wallet, cardholder wallet, coin purse, or clutch", "wallets-bags", "Wallet / Purse"),
-    ("a close-up photo of a backpack, school bag, sling bag, tote bag, handbag, or umbrella", "wallets-bags", "Bag / Backpack"),
-    # IDs & Keys
-    ("a close-up photo of a student ID card, school ID badge, lanyard strap, or metal keys on a keychain", "ids-keys", "ID / Keys"),
-    # Books & Materials
-    ("a close-up photo of a printed book, textbook, spiral notebook, binder, or paper folder", "books", "Book / Notebook"),
-    # Clothing & Wearables
-    ("a close-up photo of sunglasses, shades, eyeglasses, a jacket, hoodie, shirt, cap, hat, or shoes", "clothing", "Sunglasses / Clothing"),
-    # Personal Gear
-    ("a close-up photo of a reusable water bottle, insulated tumbler, hydroflask, thermos, or mug", "personal-gear", "Water Bottle / Tumbler"),
-]
-
-
-def _classify_with_clip(pil_img) -> tuple[str, str, float, list[dict]]:
-    import torch
-    from PIL import ImageOps
-
-    device, model, processor = _get_clip()
-    clean_img = ImageOps.exif_transpose(pil_img).convert("RGB")
-    views = [clean_img, ImageOps.mirror(clean_img)]
-    texts = [p[0] for p in CLIP_PROMPTS]
-
-    with torch.no_grad():
-        inputs = processor(text=texts, images=views, return_tensors="pt", padding=True).to(device)
-        outputs = model(**inputs)
-        probs = outputs.logits_per_image.softmax(dim=1).mean(dim=0).cpu().numpy()
-
-    cat_scores: dict[str, float] = {}
-    cat_best_label: dict[str, tuple[float, str]] = {}
-    for idx, (_, cat, label) in enumerate(CLIP_PROMPTS):
-        score = float(probs[idx])
-        cat_scores[cat] = cat_scores.get(cat, 0.0) + score
-        if cat not in cat_best_label or score > cat_best_label[cat][0]:
-            cat_best_label[cat] = (score, label)
-
-    ranked_cats = sorted(cat_scores.items(), key=lambda x: x[1], reverse=True)
-    best_cat, best_conf = ranked_cats[0]
-    best_label = cat_best_label[best_cat][1]
-
-    top_preds = [
-        {
-            "label": cat_best_label[cat][1],
-            "category": cat,
-            "confidence": round(conf, 4),
-        }
-        for cat, conf in ranked_cats[:3]
-    ]
-    return best_cat, best_label, best_conf, top_preds
 
 
 @app.route("/api/ml/classify-image", methods=["POST"])
@@ -361,33 +303,28 @@ def classify_image():
     try:
         from PIL import Image
         pil_img = Image.open(io.BytesIO(file.read()))
-        result = _classify_with_joblib(pil_img)
-        if result and result[2] >= 0.32:
-            mapped, best_label, best_conf, top_predictions = result
-        else:
-            result = _classify_with_joblib(pil_img)
-        if result and result[2] >= 0.32:
-            mapped, best_label, best_conf, top_predictions = result
-        else:
-            mapped, best_label, best_conf, top_predictions = _classify_with_clip(pil_img)
+        mapped, best_label, best_conf, top_predictions = _classify_with_joblib(pil_img)
 
         return jsonify({
             "category": mapped,
             "detected_label": best_label,
             "confidence": round(best_conf, 4),
             "top_predictions": top_predictions,
-            "low_confidence": best_conf < 0.30,
+            "low_confidence": best_conf < 0.35,
             "fallback": False,
         }), 200
+    
     except Exception as exc:
         print(f"[classify_image Error]: {exc}")
         return jsonify({
+            "error": "Image classification failed.",
             "category": None,
             "detected_label": None,
             "confidence": 0.0,
             "fallback": True,
             "detail": str(exc)
-        }), 200
+        }), 500
+
 
 
 @app.route("/api/index.py", methods=["GET", "POST", "OPTIONS"])

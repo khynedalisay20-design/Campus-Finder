@@ -14,7 +14,7 @@ from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
 BASE_DIR = Path(__file__).resolve().parent
 DATASET_DIR = BASE_DIR / "image_dataset"
 MODEL_OUT = BASE_DIR / "image_model.joblib"
-MAX_PER_CLASS = 400
+MAX_PER_CLASS = 3000
 FRAMES_PER_VIDEO = 12
 RANDOM_SEED = 42
 
@@ -22,8 +22,7 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 
 INFER_TRANSFORM = transforms.Compose([
-    transforms.Resize((232, 232)),
-    transforms.CenterCrop(224),
+    transforms.Resize((224, 224)),
     transforms.ToTensor(),
     transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
 ])

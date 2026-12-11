@@ -1,3 +1,8 @@
-flask
-flask-cors
-python-dotenv
+
+joblib
+numpy
+Pillow
+scikit-learn
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision

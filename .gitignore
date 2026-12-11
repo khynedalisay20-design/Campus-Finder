@@ -12,3 +12,7 @@ fan_dataset/
 *.joblib
 !image_model.joblib
 !models/campus_finder_ml.joblib
+# Local ML datasets and backups
+datasets/
+image_dataset_backup/
+wallet_dataset_temp/

@@ -365,11 +365,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 method: "POST",
                 body: formData
             });
+
             if (!res.ok) {
                 imageLockedCategory = "";
+
+                let errorData = {};
+                try {
+                    errorData = await res.json();
+                } catch (err) {
+                    console.warn("Could not read image ML error response:", err);
+                }
+
+                console.error(
+                    "Image ML Server Error:",
+                    res.status,
+                    errorData
+                );
+
+                flashMlButton("Image Prediction Failed");
                 syncCategoryFromInputs();
                 return;
             }
+
 
             const data = await res.json();
             const confidence = Number(data.confidence) || 0;
